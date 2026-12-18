@@ -120,6 +120,13 @@
       "when": 1797597244606,
       "tag": "0016_registration_privacy",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797600950108,
+      "tag": "0017_remove_legacy_consent_uniqueness",
+      "breakpoints": true
     }
   ]
 }
