@@ -1,6 +1,9 @@
 import React, { ComponentProps, useEffect, useRef, useState } from 'react';
 import {
+  Alert,
   LayoutChangeEvent,
+  Linking,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -18,6 +21,16 @@ import { RELEASE_NEWS } from '../constants/releaseNews';
 import type { RootStackScreenProps } from '../types/navigation';
 
 type IconName = ComponentProps<typeof Ionicons>['name'];
+
+const BETA_FEEDBACK_URL = 'https://github.com/Fernandorsoul/ironplate/issues/new?'
+  + `title=${encodeURIComponent('[Beta] ')}&body=${encodeURIComponent('O que você tentou fazer?\n\nO que funcionou ou travou?')}`;
+
+const SAMPLE_MEALS: { icon: IconName; name: string; portions: string }[] = [
+  { icon: 'sunny-outline', name: 'Café da manhã', portions: 'Ovos mexidos (2 un.), pão integral (2 fatias) e banana (1 un.)' },
+  { icon: 'restaurant-outline', name: 'Almoço', portions: 'Arroz cozido (150 g), feijão (100 g), frango grelhado (120 g) e salada (80 g)' },
+  { icon: 'cafe-outline', name: 'Lanche', portions: 'Iogurte natural (170 g), aveia (30 g) e maçã (1 un.)' },
+  { icon: 'moon-outline', name: 'Jantar', portions: 'Batata-doce cozida (180 g), tilápia grelhada (130 g) e legumes (100 g)' },
+];
 
 const FEATURES: { icon: IconName; title: string; description: string }[] = [
   {
@@ -162,40 +175,46 @@ export default function PublicHomeScreen({
           </View>
         </View>
 
-        <View style={[styles.hero, isDesktop && styles.heroDesktop]}>
+        <View style={[styles.hero, isDesktop && styles.heroDesktop, isCompact && styles.heroCompact]}>
           <View style={[styles.heroCopy, isDesktop && styles.heroCopyDesktop]}>
             <View style={styles.eyebrowPill}>
               <View style={styles.liveDot} />
-              <Text style={styles.eyebrowText}>NUTRIÇÃO PARA QUEM TREINA</Text>
+              <Text style={styles.eyebrowText}>BETA DO IRONPLATE</Text>
             </View>
             <Text accessibilityRole="header" style={[styles.heroTitle, isCompact && styles.heroTitleCompact]}>
-              Transforme rotina em{`\n`}
-              <Text style={styles.heroTitleAccent}>performance.</Text>
+              Monte seu cardápio{`\n`}
+              <Text style={styles.heroTitleAccent}>para a rotina de treino.</Text>
             </Text>
             <Text style={styles.heroDescription}>
-              O IronPlate organiza alimentação, treinos e evolução em um só lugar — para você saber o que fazer hoje e enxergar o quanto já avançou.
+              Calcule suas metas, monte um cardápio com alimentos do dia a dia e acompanhe suas refeições e treinos.
             </Text>
-            <View style={[styles.heroActions, isCompact && styles.heroActionsCompact]}>
-              <TouchableOpacity
-                accessibilityRole="button"
-                style={[styles.primaryButton, isCompact && styles.fullWidthButton]}
-                onPress={openRegister}
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Testar o beta"
+              style={[styles.primaryButton, styles.heroButton, isCompact && styles.fullWidthButton]}
+              onPress={openRegister}
+            >
+              <Text style={styles.primaryButtonText}>Testar o beta</Text>
+              <Ionicons name="arrow-forward" size={19} color={COLORS.text} />
+            </TouchableOpacity>
+            <View style={styles.feedback}>
+              <Text
+                accessibilityRole="link"
+                style={styles.feedbackLink}
+                {...Platform.select({
+                  web: { href: BETA_FEEDBACK_URL },
+                  default: {
+                    onPress: () => void Linking.openURL(BETA_FEEDBACK_URL).catch(() => {
+                      Alert.alert('Não foi possível abrir o GitHub', 'Tente novamente ou acesse o repositório do IronPlate no GitHub.');
+                    }),
+                  },
+                })}
               >
-                <Text style={styles.primaryButtonText}>Começar agora</Text>
-                <Ionicons name="arrow-forward" size={19} color={COLORS.text} />
-              </TouchableOpacity>
-              <TouchableOpacity
-                accessibilityRole="button"
-                style={[styles.secondaryButton, isCompact && styles.fullWidthButton]}
-                onPress={scrollToAbout}
-              >
-                <Ionicons name="play" size={17} color={COLORS.primary} />
-                <Text style={styles.secondaryButtonText}>Conhecer o IronPlate</Text>
-              </TouchableOpacity>
-            </View>
-            <View style={styles.heroTrustRow}>
-              <Ionicons name="shield-checkmark" size={18} color={COLORS.accent} />
-              <Text style={styles.heroTrustText}>Seus dados protegidos e sob seu controle.</Text>
+                Enviar feedback no GitHub
+              </Text>
+              <Text style={styles.feedbackHint}>
+                O relato é público e requer conta no GitHub. Evite incluir dados pessoais ou de saúde.
+              </Text>
             </View>
           </View>
 
@@ -203,43 +222,29 @@ export default function PublicHomeScreen({
             <View style={styles.previewGlow} />
             <View style={styles.previewCard}>
               <View style={styles.previewHeader}>
-                <View>
-                  <Text style={styles.previewKicker}>VISÃO DE HOJE</Text>
-                  <Text style={styles.previewGreeting}>Sua meta diária</Text>
+                <View style={styles.previewHeaderCopy}>
+                  <Text accessibilityRole="header" style={styles.previewTitle}>Cardápio de exemplo</Text>
+                  <Text style={styles.previewSubtitle}>Um dia com quatro refeições</Text>
                 </View>
-                <View style={styles.previewAvatar}>
-                  <Ionicons name="person" size={18} color={COLORS.text} />
-                </View>
-              </View>
-
-              <View style={styles.caloriePanel}>
-                <View style={styles.calorieRing}>
-                  <Text style={styles.calorieValue}>1.840</Text>
-                  <Text style={styles.calorieUnit}>de 2.450 kcal</Text>
-                </View>
-                <View style={styles.calorieCopy}>
-                  <Text style={styles.calorieCopyLabel}>75% da meta</Text>
-                  <Text style={styles.calorieCopyTitle}>No caminho certo</Text>
-                  <Text style={styles.calorieCopyHint}>Faltam 610 kcal para hoje</Text>
+                <View style={styles.previewIcon}>
+                  <Ionicons name="book-outline" size={20} color={COLORS.primaryLight} />
                 </View>
               </View>
 
-              <View style={styles.macrosRow}>
-                <MacroPreview label="Proteína" value="132g" progress="78%" color={COLORS.protein} />
-                <MacroPreview label="Carbo" value="206g" progress="68%" color={COLORS.carbs} />
-                <MacroPreview label="Gordura" value="54g" progress="72%" color={COLORS.fat} />
-              </View>
-
-              <View style={styles.previewFooter}>
-                <View style={styles.previewFooterIcon}>
-                  <Ionicons name="barbell-outline" size={19} color={COLORS.primary} />
+              {SAMPLE_MEALS.map((meal) => (
+                <View key={meal.name} style={styles.sampleMeal}>
+                  <View style={styles.sampleMealIcon}>
+                    <Ionicons name={meal.icon} size={18} color={COLORS.primaryLight} />
+                  </View>
+                  <View style={styles.sampleMealCopy}>
+                    <Text style={styles.sampleMealTitle}>{meal.name}</Text>
+                    <Text style={styles.sampleMealPortions}>{meal.portions}</Text>
+                  </View>
                 </View>
-                <View style={styles.previewFooterCopy}>
-                  <Text style={styles.previewFooterLabel}>Próxima atividade</Text>
-                  <Text style={styles.previewFooterTitle}>Treino de força · 18:30</Text>
-                </View>
-                <Ionicons name="chevron-forward" size={18} color={COLORS.textMuted} />
-              </View>
+              ))}
+              <Text style={styles.previewNote}>
+                Exemplo ilustrativo. No app, o cardápio é ajustado ao seu perfil e objetivo.
+              </Text>
             </View>
           </View>
         </View>
@@ -334,8 +339,8 @@ export default function PublicHomeScreen({
               <Text style={styles.aboutDescription}>
                 A proposta é simples: dar contexto à sua rotina para que cada escolha tenha propósito — seja ganhar massa, reduzir gordura ou manter a performance.
               </Text>
-              <TouchableOpacity style={styles.aboutButton} onPress={openRegister}>
-                <Text style={styles.aboutButtonText}>Criar minha conta</Text>
+              <TouchableOpacity accessibilityRole="button" style={styles.aboutButton} onPress={openRegister}>
+                <Text style={styles.aboutButtonText}>Testar o beta</Text>
                 <Ionicons name="arrow-forward" size={18} color={COLORS.background} />
               </TouchableOpacity>
             </View>
@@ -364,8 +369,8 @@ export default function PublicHomeScreen({
             Crie seu perfil e transforme metas em ações diárias.
           </Text>
           <View style={styles.ctaActions}>
-            <TouchableOpacity style={styles.primaryButton} onPress={openRegister}>
-              <Text style={styles.primaryButtonText}>Começar agora</Text>
+            <TouchableOpacity accessibilityRole="button" style={styles.primaryButton} onPress={openRegister}>
+              <Text style={styles.primaryButtonText}>Testar o beta</Text>
               <Ionicons name="arrow-forward" size={19} color={COLORS.text} />
             </TouchableOpacity>
             <TouchableOpacity style={styles.ctaLoginButton} onPress={openLogin}>
@@ -399,31 +404,6 @@ export default function PublicHomeScreen({
         onPrivacyPolicy={openPrivacyPolicy}
       />
     </SafeAreaView>
-  );
-}
-
-function MacroPreview({
-  label,
-  value,
-  progress,
-  color,
-}: {
-  label: string;
-  value: string;
-  progress: `${number}%`;
-  color: string;
-}) {
-  return (
-    <View style={styles.macroItem}>
-      <View style={styles.macroLabelRow}>
-        <View style={[styles.macroDot, { backgroundColor: color }]} />
-        <Text style={styles.macroLabel}>{label}</Text>
-      </View>
-      <Text style={styles.macroValue}>{value}</Text>
-      <View style={styles.macroTrack}>
-        <View style={[styles.macroFill, { width: progress, backgroundColor: color }]} />
-      </View>
-    </View>
   );
 }
 
@@ -506,6 +486,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
   },
+  heroCompact: {
+    gap: SPACING.xl,
+    paddingTop: SPACING.xl,
+    paddingBottom: SPACING.xxl,
+  },
   heroCopy: {
     flex: 1,
   },
@@ -559,14 +544,9 @@ const styles = StyleSheet.create({
     fontSize: FONT_SIZE.md,
     lineHeight: 26,
   },
-  heroActions: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 12,
+  heroButton: {
+    alignSelf: 'flex-start',
     marginTop: SPACING.xl,
-  },
-  heroActionsCompact: {
-    flexDirection: 'column',
   },
   primaryButton: {
     minHeight: 54,
@@ -583,35 +563,24 @@ const styles = StyleSheet.create({
     fontSize: FONT_SIZE.md,
     fontWeight: '800',
   },
-  secondaryButton: {
-    minHeight: 54,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: SPACING.sm,
-    paddingHorizontal: SPACING.lg,
-    borderWidth: 1,
-    borderColor: '#34394B',
-    borderRadius: BORDER_RADIUS.md,
-    backgroundColor: '#121522',
-  },
-  secondaryButtonText: {
-    color: COLORS.text,
-    fontSize: FONT_SIZE.sm,
-    fontWeight: '700',
-  },
   fullWidthButton: {
     width: '100%',
   },
-  heroTrustRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.sm,
+  feedback: {
+    gap: SPACING.xs,
     marginTop: SPACING.lg,
   },
-  heroTrustText: {
-    color: COLORS.textMuted,
+  feedbackLink: {
+    alignSelf: 'flex-start',
+    color: COLORS.primaryLight,
+    fontSize: FONT_SIZE.sm,
+    fontWeight: '700',
+    textDecorationLine: 'underline',
+  },
+  feedbackHint: {
+    color: COLORS.textSecondary,
     fontSize: FONT_SIZE.xs,
+    lineHeight: 18,
   },
   previewWrap: {
     flex: 1,
@@ -649,148 +618,65 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: SPACING.lg,
   },
-  previewKicker: {
-    color: COLORS.textMuted,
-    fontSize: 9,
-    fontWeight: '800',
-    letterSpacing: 1.4,
+  previewHeaderCopy: {
+    flex: 1,
+    minWidth: 0,
   },
-  previewGreeting: {
-    marginTop: 3,
-    color: COLORS.text,
-    fontSize: FONT_SIZE.lg,
-    fontWeight: '800',
-  },
-  previewAvatar: {
-    width: 38,
-    height: 38,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: BORDER_RADIUS.full,
-    backgroundColor: '#2B3042',
-  },
-  caloriePanel: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.lg,
-    padding: SPACING.md,
-    borderRadius: BORDER_RADIUS.lg,
-    backgroundColor: '#0F1220',
-  },
-  calorieRing: {
-    width: 112,
-    height: 112,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 8,
-    borderColor: COLORS.primary,
-    borderRadius: BORDER_RADIUS.full,
-    backgroundColor: '#181B2A',
-  },
-  calorieValue: {
+  previewTitle: {
     color: COLORS.text,
     fontSize: FONT_SIZE.xl,
-    fontWeight: '900',
-  },
-  calorieUnit: {
-    marginTop: 2,
-    color: COLORS.textMuted,
-    fontSize: 9,
-  },
-  calorieCopy: {
-    minWidth: 0,
-    flex: 1,
-  },
-  calorieCopyLabel: {
-    color: COLORS.primaryLight,
-    fontSize: FONT_SIZE.xs,
     fontWeight: '800',
   },
-  calorieCopyTitle: {
-    marginTop: 5,
-    color: COLORS.text,
-    fontSize: FONT_SIZE.lg,
-    fontWeight: '800',
+  previewSubtitle: {
+    marginTop: SPACING.xs,
+    color: COLORS.textSecondary,
+    fontSize: FONT_SIZE.sm,
   },
-  calorieCopyHint: {
-    marginTop: 5,
-    color: COLORS.textMuted,
-    fontSize: FONT_SIZE.xs,
-  },
-  macrosRow: {
-    flexDirection: 'row',
-    gap: SPACING.sm,
-    marginTop: SPACING.sm,
-  },
-  macroItem: {
-    minWidth: 0,
-    flex: 1,
-    padding: 12,
+  previewIcon: {
+    width: 42,
+    height: 42,
+    marginLeft: SPACING.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
     borderRadius: BORDER_RADIUS.md,
+    backgroundColor: 'rgba(255, 107, 53, 0.12)',
+  },
+  sampleMeal: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: SPACING.md,
+    paddingVertical: 12,
+    borderTopWidth: 1,
+    borderTopColor: '#2B3041',
+  },
+  sampleMealIcon: {
+    width: 36,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: BORDER_RADIUS.sm,
     backgroundColor: '#202435',
   },
-  macroLabelRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
+  sampleMealCopy: {
+    flex: 1,
+    minWidth: 0,
   },
-  macroDot: {
-    width: 6,
-    height: 6,
-    borderRadius: BORDER_RADIUS.full,
-  },
-  macroLabel: {
-    color: COLORS.textMuted,
-    fontSize: 9,
-  },
-  macroValue: {
-    marginTop: 7,
+  sampleMealTitle: {
     color: COLORS.text,
     fontSize: FONT_SIZE.sm,
     fontWeight: '800',
   },
-  macroTrack: {
-    height: 4,
-    overflow: 'hidden',
-    marginTop: 9,
-    borderRadius: BORDER_RADIUS.full,
-    backgroundColor: '#353A4B',
+  sampleMealPortions: {
+    marginTop: SPACING.xs,
+    color: COLORS.textSecondary,
+    fontSize: FONT_SIZE.sm,
+    lineHeight: 20,
   },
-  macroFill: {
-    height: '100%',
-    borderRadius: BORDER_RADIUS.full,
-  },
-  previewFooter: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  previewNote: {
     marginTop: SPACING.sm,
-    paddingTop: SPACING.md,
-    borderTopWidth: 1,
-    borderTopColor: '#2B3041',
-  },
-  previewFooterIcon: {
-    width: 38,
-    height: 38,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 12,
-    borderRadius: BORDER_RADIUS.md,
-    backgroundColor: 'rgba(255, 107, 53, 0.12)',
-  },
-  previewFooterCopy: {
-    minWidth: 0,
-    flex: 1,
-  },
-  previewFooterLabel: {
-    color: COLORS.textMuted,
-    fontSize: 9,
-    fontWeight: '700',
-  },
-  previewFooterTitle: {
-    marginTop: 3,
-    color: COLORS.text,
+    color: COLORS.textSecondary,
     fontSize: FONT_SIZE.xs,
-    fontWeight: '700',
+    lineHeight: 18,
   },
   featuresSection: {
     width: '100%',
