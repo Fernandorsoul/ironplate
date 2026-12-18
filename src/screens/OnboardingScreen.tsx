@@ -7,9 +7,10 @@ import { ACTIVITY_LEVELS } from '../constants/foods';
 import { SPORT_OPTIONS } from '../constants/sports';
 
 export default function OnboardingScreen() {
-  const { setProfile } = useApp();
-  const [step, setStep] = useState(0);
-  const [name, setName] = useState('');
+  const { accountName, setProfile } = useApp();
+  const firstStep = accountName.trim() ? 1 : 0;
+  const [step, setStep] = useState(firstStep);
+  const [name, setName] = useState(accountName);
   const [age, setAge] = useState('');
   const [weight, setWeight] = useState('');
   const [height, setHeight] = useState('');
@@ -17,35 +18,53 @@ export default function OnboardingScreen() {
   const [activityLevel, setActivityLevel] = useState<ActivityLevel>('moderate');
   const [goal, setGoal] = useState<Goal>('maintenance');
   const [sport, setSport] = useState<Sport>('bodybuilding');
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  const ageYears = Number(age.trim());
+  const weightKg = Number(weight.trim().replace(',', '.'));
+  const heightCm = Number(height.trim().replace(',', '.'));
 
   const handleNext = () => {
     if (step === 0 && !name.trim()) {
       Alert.alert('Erro', 'Digite seu nome');
       return;
     }
-    if (step === 1 && (!age || !weight || !height)) {
-      Alert.alert('Erro', 'Preencha todos os campos');
+    if (step === 1 && (
+      !Number.isInteger(ageYears) || ageYears <= 0 || ageYears > 150 ||
+      !Number.isFinite(weightKg) || weightKg <= 0 || weightKg > 500 ||
+      !Number.isFinite(heightCm) || heightCm <= 0 || heightCm > 300
+    )) {
+      Alert.alert('Dados inválidos', 'Informe uma idade válida, seu peso em kg e sua altura em cm.');
       return;
     }
     if (step < 3) {
       setStep(step + 1);
     } else {
-      handleFinish();
+      void handleFinish();
     }
   };
 
   const handleFinish = async () => {
+    if (isSaving) return;
+    setIsSaving(true);
+    setSaveError('');
     const profile: UserProfile = {
-      name,
-      age: parseInt(age),
-      weight: parseFloat(weight),
-      height: parseFloat(height),
+      name: name.trim(),
+      age: ageYears,
+      weight: weightKg,
+      height: heightCm,
       gender,
       activityLevel,
       goal,
       sport,
     };
-    await setProfile(profile);
+    try {
+      await setProfile(profile);
+    } catch {
+      setSaveError('Não foi possível salvar seu perfil. Tente novamente.');
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const renderStep = () => {
@@ -81,7 +100,7 @@ export default function OnboardingScreen() {
                 style={[styles.input, styles.halfInput]}
                 placeholder="Peso (kg)"
                 placeholderTextColor={COLORS.textMuted}
-                keyboardType="numeric"
+                keyboardType="decimal-pad"
                 value={weight}
                 onChangeText={setWeight}
               />
@@ -206,7 +225,7 @@ export default function OnboardingScreen() {
 
         {/* Progress */}
         <View style={styles.progressBar}>
-          {[0, 1, 2, 3].map(i => (
+          {(firstStep === 1 ? [1, 2, 3] : [0, 1, 2, 3]).map(i => (
             <View key={i} style={[styles.progressDot, i <= step && styles.progressDotActive]} />
           ))}
         </View>
@@ -214,8 +233,17 @@ export default function OnboardingScreen() {
         {renderStep()}
       </ScrollView>
 
-      <TouchableOpacity style={styles.nextButton} onPress={handleNext}>
-        <Text style={styles.nextButtonText}>{step === 3 ? 'Começar' : 'Próximo'}</Text>
+      {!!saveError && <Text accessibilityRole="alert" style={styles.saveError}>{saveError}</Text>}
+      <TouchableOpacity
+        accessibilityRole="button"
+        accessibilityState={{ disabled: isSaving, busy: isSaving }}
+        style={[styles.nextButton, isSaving && styles.nextButtonDisabled]}
+        disabled={isSaving}
+        onPress={handleNext}
+      >
+        <Text style={styles.nextButtonText}>
+          {isSaving ? 'Salvando…' : step === 3 ? 'Montar meu primeiro plano' : 'Próximo'}
+        </Text>
       </TouchableOpacity>
     </View>
   );
@@ -357,6 +385,14 @@ const styles = StyleSheet.create({
     padding: SPACING.lg,
     margin: SPACING.lg,
     alignItems: 'center',
+  },
+  nextButtonDisabled: {
+    opacity: 0.6,
+  },
+  saveError: {
+    color: COLORS.text,
+    marginHorizontal: SPACING.lg,
+    textAlign: 'center',
   },
   nextButtonText: {
     color: COLORS.text,
