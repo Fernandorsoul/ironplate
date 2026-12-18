@@ -30,7 +30,7 @@ test('reuses the registration name and opens the first meal plan after saving', 
 
   await page.goto('/');
   page.on('dialog', dialog => dialog.accept());
-  await page.getByRole('button', { name: /Começar agora/ }).first().click();
+  await page.getByRole('button', { name: 'Testar o beta' }).first().click();
   await page.getByLabel('Nome completo').fill(account.name);
   await page.getByLabel('Email de cadastro').fill(account.email);
   await page.getByLabel('Senha de cadastro').fill('SenhaTeste123');

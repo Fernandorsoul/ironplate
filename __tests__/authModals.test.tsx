@@ -80,7 +80,7 @@ describe('authentication modals', () => {
     expect(RELEASE_NEWS_LIMIT).toBe(4);
     expect(screen.getByText(RELEASE_NEWS[0].title)).toBeTruthy();
 
-    await fireEvent.press(screen.getAllByText('Começar agora')[0]);
+    await fireEvent.press(screen.getAllByRole('button', { name: 'Testar o beta' })[0]);
 
     expect(screen.getByText('Crie sua conta')).toBeTruthy();
     expect(navigation.navigate).not.toHaveBeenCalledWith('Register');
