@@ -20,7 +20,7 @@
     "expo-image-manipulator": "~57.0.15",
     "expo-image-picker": "~57.0.15",
     "expo-linking": "~57.0.9",
-    "expo-modules-core": "~57.0.15",
+    "expo-modules-core": "~59.0.1",
     "expo-print": "~57.0.1",
     "expo-secure-store": "~57.0.3",
     "expo-sharing": "~57.0.17",
