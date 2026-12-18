@@ -40,8 +40,7 @@ describe('administrative identifier service', () => {
   it('stores only ciphertext, keyed hash and masked output', async () => {
     const sql = jest.fn()
       .mockResolvedValueOnce([{ id: 'link-1' }])
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([]);
+      .mockResolvedValueOnce([{ id: 'identifier-1' }]);
     const response = responseMock();
     await handleAdministrativeIdentifier({
       method: 'PUT',
@@ -93,8 +92,7 @@ describe('administrative identifier service', () => {
   it('stores only the masked suffix digits, not four raw CPF digits', async () => {
     const sql = jest.fn()
       .mockResolvedValueOnce([{ id: 'link-1' }])
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([]);
+      .mockResolvedValueOnce([{ id: 'identifier-1' }]);
     const response = responseMock();
     await handleAdministrativeIdentifier({
       method: 'PUT',
@@ -107,22 +105,16 @@ describe('administrative identifier service', () => {
     expect(response.json).toHaveBeenCalledWith({ identifierType: 'cpf', maskedValue: '***.***.***-25' });
   });
 
-  it('returns a non-informative conflict when the lookup hash is already taken', async () => {
-    const conflict = Object.assign(new Error('duplicate key value violates unique constraint'), {
-      code: '23505',
-    });
-    const sql = jest.fn()
-      .mockResolvedValueOnce([{ id: 'link-1' }])
-      .mockResolvedValueOnce([])
-      .mockRejectedValueOnce(conflict);
+  it('returns no student when multiple consented records match the same CPF', async () => {
+    const sql = jest.fn().mockResolvedValueOnce([
+      { id: 'identifier-1', user_id: userId, last_four: '25', name: 'Aluno', link_id: 'link-1' },
+      { id: 'identifier-2', user_id: 'student-2', last_four: '25', name: 'Outro aluno', link_id: 'link-2' },
+    ]);
     const response = responseMock();
-    await handleAdministrativeIdentifier({
-      method: 'PUT',
-      body: { identifierType: 'cpf', value: cpf, purpose: 'Organizacao administrativa', confirmed: true },
-    } as any, response, sql, userId);
-    expect(response.status).toHaveBeenCalledWith(409);
-    expect(response.json).toHaveBeenCalledWith({ error: 'Unable to save administrative identifier' });
-    const payload = JSON.stringify(response.json.mock.calls);
-    expect(payload).not.toMatch(/unavailable|exists|another|taken|duplicate/i);
+    await handleAdministrativeIdentifierSearch({
+      method: 'POST',
+      body: { identifierType: 'cpf', value: cpf, purpose: 'Conferencia de cadastro' },
+    } as any, response, sql, professionalId);
+    expect(response.json).toHaveBeenCalledWith({ match: null });
   });
 });

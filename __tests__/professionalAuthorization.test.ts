@@ -74,6 +74,7 @@ describe('cumulative professional authorization', () => {
       'scheduling',
     )).resolves.toBe('link-1');
     expect(sql).toHaveBeenCalledTimes(3);
+    expect((sql.mock.calls[1][0] as TemplateStringsArray).join(' ')).toContain('l.professional_roles_json::jsonb ? r.role');
     expect((sql.mock.calls[2][0] as TemplateStringsArray).join(' ')).toContain('INSERT INTO audit_logs');
     expect(sql.mock.calls[2]).toContain('professional_data.manage');
     expect(sql.mock.calls[2]).toContain(JSON.stringify({ scope: 'scheduling' }));

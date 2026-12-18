@@ -5,7 +5,12 @@ import { RegisterModal } from '../src/components/RegisterModal';
 import PublicHomeScreen from '../src/screens/PublicHomeScreen';
 import { RELEASE_NEWS, RELEASE_NEWS_LIMIT } from '../src/constants/releaseNews';
 
+const mockRequestCode = jest.fn();
 const mockRegister = jest.fn();
+
+jest.mock('../src/services/database', () => ({
+  requestRegistrationCode: (...args: unknown[]) => mockRequestCode(...args),
+}));
 const mockLogin = jest.fn();
 
 jest.mock('../src/context/AppContext', () => ({
@@ -20,6 +25,7 @@ const safeAreaMetrics = {
 describe('authentication modals', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockRequestCode.mockResolvedValue(undefined);
     mockRegister.mockResolvedValue(true);
     mockLogin.mockResolvedValue(true);
   });
@@ -40,9 +46,14 @@ describe('authentication modals', () => {
     await fireEvent.changeText(screen.getByLabelText('Confirmar senha'), 'Senha123');
     await fireEvent.press(screen.getByLabelText('Aceitar Política de Privacidade'));
     await fireEvent.press(screen.getByText('Criar conta'));
+    expect(mockRequestCode).toHaveBeenCalledWith('atleta@example.com');
+    expect(mockRegister).not.toHaveBeenCalled();
 
+    const code = 'a'.repeat(32);
+    await fireEvent.changeText(await screen.findByLabelText('Código de confirmação'), code);
+    await fireEvent.press(screen.getByText('Confirmar cadastro'));
     await waitFor(() => {
-      expect(mockRegister).toHaveBeenCalledWith('Atleta Teste', 'atleta@example.com', 'Senha123');
+      expect(mockRegister).toHaveBeenCalledWith('Atleta Teste', 'atleta@example.com', 'Senha123', code);
     });
   });
 

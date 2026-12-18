@@ -13,6 +13,7 @@ interface RateLimitConfig {
   message?: string;
   maxBlockMs?: number;
   identity?: (req: VercelRequest) => string | null;
+  namespace?: string;
 }
 
 /**
@@ -80,30 +81,36 @@ export async function enforceLoginLockout(
 }
 
 export async function recordLoginFailure(req: VercelRequest, email: string): Promise<void> {
-  const now = Date.now();
   const store = getRateLimitStore();
-  for (const key of loginKeys(req, email)) {
-    const previous = await store.getLoginFailure(key);
-    const record: LoginFailureRecord = !previous || now - previous.lastFailure > 60 * 60 * 1000
-      ? { count: 0, blockedUntil: 0, lastFailure: now }
-      : { ...previous };
-    record.count += 1;
-    record.lastFailure = now;
-
-    if (record.count >= 10) {
-      const escalation = Math.floor((record.count - 10) / 5);
-      const blockMs = Math.min(15 * 60 * 1000 * 2 ** escalation, 24 * 60 * 60 * 1000);
-      record.blockedUntil = Math.max(record.blockedUntil, now + blockMs);
-      console.warn(JSON.stringify({
-        event: 'login_lockout',
-        scope: key.includes(':account:') ? 'account' : 'ip',
-        identifierHash: anonymize(key),
-        failures: record.count,
-        retryAfter: Math.ceil(blockMs / 1000),
-      }));
+  const keys = loginKeys(req, email);
+  for (let attempt = 0; attempt < MAX_UPDATE_ATTEMPTS; attempt += 1) {
+    const now = Date.now();
+    const changes = await Promise.all(keys.map(async key => {
+      const previous = await store.getLoginFailure(key);
+      const fresh = !previous || now - previous.lastFailure > HOUR_MS;
+      const count = fresh ? 1 : previous.count + 1;
+      const blockMs = count < 10 ? 0 : Math.min(15 * 60_000 * 2 ** Math.floor((count - 10) / 5), DAY_MS);
+      const next = {
+        count,
+        blockedUntil: Math.max(fresh ? 0 : previous.blockedUntil, blockMs ? now + blockMs : 0),
+        lastFailure: now,
+      };
+      return { key, previous, next, ttlMs: DAY_MS };
+    }));
+    if (!await store.commitChanges('lf', changes)) continue;
+    for (const { key, next } of changes) {
+      if (next.blockedUntil > now) {
+        console.warn(JSON.stringify({
+          event: 'login_lockout',
+          scope: key.includes(':account:') ? 'account' : 'ip',
+          identifierHash: anonymize(key),
+          failures: next.count,
+        }));
+      }
     }
-    await store.setLoginFailure(key, record, 24 * 60 * 60 * 1000);
+    return;
   }
+  throw new Error('Concurrent login failure updates did not settle');
 }
 
 export async function clearLoginFailures(req: VercelRequest, email: string): Promise<void> {
@@ -112,7 +119,7 @@ export async function clearLoginFailures(req: VercelRequest, email: string): Pro
 }
 
 function keysForRequest(req: VercelRequest, config: RateLimitConfig) {
-  const route = routeName(req);
+  const route = config.namespace ?? routeName(req);
   const keys = [{ scope: 'ip', value: `${route}:ip:${clientIp(req)}` }];
   const identity = config.identity?.(req)?.trim().toLowerCase();
   if (identity) keys.push({ scope: 'account', value: `${route}:account:${identity}` });
@@ -123,24 +130,19 @@ function emptyRecord(now: number, windowMs: number): RateLimitRecord {
   return { count: 0, resetTime: now + windowMs, blockedUntil: 0, violations: 0, lastSeen: now };
 }
 
-async function readRecord(
-  key: string,
-  now: number,
-  windowMs: number,
-): Promise<RateLimitRecord> {
-  const store = getRateLimitStore();
-  const existing = await store.getRecord(key);
-  if (!existing) {
-    return emptyRecord(now, windowMs);
-  }
+const HOUR_MS = 60 * 60_000;
+const DAY_MS = 24 * HOUR_MS;
+const MAX_UPDATE_ATTEMPTS = 8;
 
-  if (now > existing.resetTime && now > existing.blockedUntil) {
-    existing.count = 0;
-    existing.resetTime = now + windowMs;
-    existing.violations = Math.max(0, existing.violations - 1);
+function updateRecord(previous: RateLimitRecord | null, now: number, windowMs: number): RateLimitRecord {
+  const record = previous ? { ...previous, lastSeen: now } : emptyRecord(now, windowMs);
+  if (now >= record.resetTime && now >= record.blockedUntil) {
+    record.count = 0;
+    record.resetTime = now + windowMs;
+    record.violations = Math.max(0, record.violations - 1);
   }
-  existing.lastSeen = now;
-  return existing;
+  record.count += 1;
+  return record;
 }
 
 export function rateLimit(config: RateLimitConfig) {
@@ -150,86 +152,69 @@ export function rateLimit(config: RateLimitConfig) {
     next: () => unknown | Promise<unknown>,
   ) => {
     try {
-      return await runRateLimit(config, req, res, next);
+      if (!await admitRequest(config, req, res)) return;
     } catch (error) {
-      // Store/Upstash outages must not take down login or the API.
       console.error(JSON.stringify({
         event: 'rate_limit_store_error',
         message: error instanceof Error ? error.message : 'unknown',
       }));
-      return await next();
+      return res.status(503).json({ error: 'Rate limiting temporarily unavailable' });
     }
+    return await next();
   };
 }
 
-async function runRateLimit(
-  config: RateLimitConfig,
-  req: VercelRequest,
-  res: VercelResponse,
-  next: () => unknown | Promise<unknown>,
-) {
+function sendBlocked(config: RateLimitConfig, res: VercelResponse, expiresAt: number, now: number): false {
+  const retryAfter = Math.max(1, Math.ceil((expiresAt - now) / 1000));
+  res.setHeader('Retry-After', retryAfter.toString());
+  res.status(429).json({ error: config.message || 'Too many requests, please try again later', retryAfter });
+  return false;
+}
+
+async function admitRequest(config: RateLimitConfig, req: VercelRequest, res: VercelResponse): Promise<boolean> {
+  const store = getRateLimitStore();
+  const requestKeys = keysForRequest(req, config);
+  for (let attempt = 0; attempt < MAX_UPDATE_ATTEMPTS; attempt += 1) {
     const now = Date.now();
-    const maxBlockMs = config.maxBlockMs ?? 24 * 60 * 60 * 1000;
-    const store = getRateLimitStore();
-    const requestKeys = keysForRequest(req, config);
-    const records = await Promise.all(requestKeys.map(async key => ({
-      ...key,
-      record: await readRecord(key.value, now, config.windowMs),
+    const records = await Promise.all(requestKeys.map(async ({ scope, value: key }) => ({
+      scope, key, previous: await store.getRecord(key),
     })));
+    const blockedUntil = Math.max(...records.map(({ previous }) => previous?.blockedUntil ?? 0));
+    if (blockedUntil > now) return sendBlocked(config, res, blockedUntil, now);
 
-    const blocked = records.find(({ record }) => now < record.blockedUntil);
-    if (blocked) {
-      const retryAfter = Math.max(1, Math.ceil((blocked.record.blockedUntil - now) / 1000));
-      res.setHeader('Retry-After', retryAfter.toString());
-      return res.status(429).json({
-        error: config.message || 'Too many requests, please try again later',
-        retryAfter,
-      });
-    }
-
-    for (const item of records) {
-      item.record.count += 1;
-      await store.setRecord(item.value, item.record, config.windowMs * 4);
-    }
-
-    const exceeded = records.find(({ record }) => record.count > config.maxRequests);
+    const changes = records.map(record => ({
+      ...record,
+      next: updateRecord(record.previous, now, config.windowMs),
+      ttlMs: config.windowMs * 4,
+    }));
+    const exceeded = changes.find(({ next }) => next.count > config.maxRequests);
     if (exceeded) {
-      exceeded.record.violations += 1;
-      const blockMs = Math.min(
-        config.windowMs * 2 ** Math.max(0, exceeded.record.violations - 1),
-        maxBlockMs,
-      );
-      exceeded.record.blockedUntil = now + blockMs;
-      await store.setRecord(exceeded.value, exceeded.record, Math.max(blockMs, config.windowMs) * 2);
+      exceeded.next.violations += 1;
+      const blockMs = Math.min(config.windowMs * 2 ** (exceeded.next.violations - 1), config.maxBlockMs ?? DAY_MS);
+      exceeded.next.blockedUntil = now + blockMs;
+      exceeded.ttlMs = Math.max(blockMs, config.windowMs) * 2;
+    }
+    if (!await store.commitChanges('rl', changes)) continue;
 
-      const retryAfter = Math.ceil(blockMs / 1000);
-      res.setHeader('Retry-After', retryAfter.toString());
+    if (exceeded) {
       console.warn(JSON.stringify({
         event: 'rate_limit_exceeded',
         route: routeName(req),
-        method: req.method,
         scope: exceeded.scope,
-        identifierHash: anonymize(exceeded.value),
-        count: exceeded.record.count,
+        identifierHash: anonymize(exceeded.key),
+        count: exceeded.next.count,
         limit: config.maxRequests,
-        violations: exceeded.record.violations,
-        retryAfter,
       }));
-      return res.status(429).json({
-        error: config.message || 'Too many requests, please try again later',
-        retryAfter,
-      });
+      return sendBlocked(config, res, exceeded.next.blockedUntil, now);
     }
-
-    const remaining = Math.min(...records.map(({ record }) => (
-      Math.max(0, config.maxRequests - record.count)
-    )));
-    const resetTime = Math.max(...records.map(({ record }) => record.resetTime));
+    const remaining = Math.min(...changes.map(({ next }) => config.maxRequests - next.count));
+    const resetTime = Math.max(...changes.map(({ next }) => next.resetTime));
     res.setHeader('X-RateLimit-Limit', config.maxRequests.toString());
     res.setHeader('X-RateLimit-Remaining', remaining.toString());
     res.setHeader('X-RateLimit-Reset', Math.ceil(resetTime / 1000).toString());
-
-    return await next();
+    return true;
+  }
+  throw new Error('Concurrent rate limit updates did not settle');
 }
 
 export function cleanupRateLimitStore() {
@@ -244,13 +229,22 @@ const requestEmail = (req: VercelRequest) => (
 );
 
 export const authRateLimit = rateLimit({
+  namespace: 'auth',
   maxRequests: 5,
   windowMs: 60 * 1000,
   message: 'Too many login attempts. Please try again later.',
   identity: requestEmail,
 });
 
+export const registrationCodeRateLimit = rateLimit({
+  namespace: 'registration-code',
+  maxRequests: 3,
+  windowMs: 10 * 60_000,
+  identity: requestEmail,
+});
+
 export const registerRateLimit = rateLimit({
+  namespace: 'registration',
   maxRequests: 3,
   windowMs: 10 * 60 * 1000,
   message: 'Too many registration attempts. Please try again later.',
@@ -258,6 +252,7 @@ export const registerRateLimit = rateLimit({
 });
 
 export const forgotPasswordRateLimit = rateLimit({
+  namespace: 'forgot-password',
   maxRequests: 3,
   windowMs: 60 * 60 * 1000,
   message: 'Too many password reset attempts. Please try again later.',
@@ -265,6 +260,7 @@ export const forgotPasswordRateLimit = rateLimit({
 });
 
 export const resetPasswordRateLimit = rateLimit({
+  namespace: 'reset-password',
   maxRequests: 5,
   windowMs: 15 * 60 * 1000,
   message: 'Too many password reset attempts. Please try again later.',

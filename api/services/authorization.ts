@@ -133,6 +133,13 @@ export async function authorizeUserDataAccess(
       AND (l.expires_at IS NULL OR l.expires_at > NOW())
       AND (c.expires_at IS NULL OR c.expires_at > NOW())
       AND c.scopes_json::jsonb ? ${input.scope}
+      AND EXISTS (
+        SELECT 1 FROM user_roles r
+        JOIN professional_credentials pc ON pc.user_id = r.user_id AND pc.professional_role = r.role
+        WHERE r.user_id = l.professional_id AND r.status = 'active' AND pc.status = 'verified'
+          AND r.role = ANY(${compatibleRoles}::text[])
+          AND l.professional_roles_json::jsonb ? r.role
+      )
     LIMIT 1
   `;
   if (links.length === 0) return { allowed: false, reason: 'missing_consent' };

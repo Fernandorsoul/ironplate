@@ -22,7 +22,9 @@ describe('JWT session authorization', () => {
   it('issues a signed token and verifies its identity', async () => {
     const identity = { userId: 'user-1', email: 'user@example.com', sessionVersion: 1 };
     const token = await issueAccessToken(identity);
-    await expect(verifyAccessToken(token)).resolves.toEqual(identity);
+    await expect(verifyAccessToken(token)).resolves.toMatchObject({
+      ...identity, sessionId: expect.any(String), expiresAt: expect.any(Number),
+    });
     await expect(verifyAccessToken(`${token}tampered`)).resolves.toBeNull();
   });
 
@@ -46,7 +48,7 @@ describe('JWT session authorization', () => {
     const req: any = { headers: { authorization: `Bearer ${token}` } };
     const res = responseMock();
 
-    await expect(requireAuth(req, res)).resolves.toEqual({
+    await expect(requireAuth(req, res)).resolves.toMatchObject({
       userId: 'user-1',
       email: 'user@example.com',
       sessionVersion: 1,

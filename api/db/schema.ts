@@ -31,6 +31,17 @@ export const users = pgTable('users', {
   sessionVersion: integer('session_version').default(1).notNull(),
 }, (table) => [uniqueIndex('users_email_unique').on(table.email)]);
 
+export const registrationCodes = pgTable('registration_codes', {
+  codeHash: text('code_hash').primaryKey(),
+  email: text('email').notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+}, (table) => [index('registration_codes_expires_at_idx').on(table.expiresAt)]);
+
+export const revokedSessions = pgTable('revoked_sessions', {
+  id: text('id').primaryKey(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+}, (table) => [index('revoked_sessions_expires_at_idx').on(table.expiresAt)]);
+
 export const dailyLogs = pgTable('daily_logs', {
   id: text('id').primaryKey(),
   userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
@@ -539,7 +550,7 @@ export const administrativeIdentifiers = pgTable('administrative_identifiers', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
   uniqueIndex('administrative_identifiers_user_type_unique').on(table.userId, table.identifierType),
-  uniqueIndex('administrative_identifiers_hash_idx').on(table.valueHash),
+  index('administrative_identifiers_hash_idx').on(table.valueHash),
 ]);
 
 export const auditLogs = pgTable('audit_logs', {

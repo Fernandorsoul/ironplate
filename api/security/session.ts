@@ -9,6 +9,8 @@ export interface SessionIdentity {
   userId: string;
   email: string;
   sessionVersion: number;
+  sessionId: string;
+  expiresAt: number;
 }
 interface TokenPayload {
   sub: string;
@@ -43,7 +45,7 @@ function signature(input: string): Buffer {
 }
 
 export async function issueAccessToken(
-  identity: Omit<SessionIdentity, 'sessionVersion'> & { sessionVersion?: number },
+  identity: Pick<SessionIdentity, 'userId' | 'email'> & { sessionVersion?: number },
 ): Promise<string> {
   const now = Math.floor(Date.now() / 1000);
   const header = encode({ alg: 'HS256', typ: 'JWT' });
@@ -85,6 +87,8 @@ export async function verifyAccessToken(token: string): Promise<SessionIdentity 
       || typeof payload.email !== 'string'
       || payload.iss !== ISSUER
       || payload.aud !== AUDIENCE
+      || typeof payload.jti !== 'string'
+      || payload.jti.length === 0
       || typeof payload.iat !== 'number'
       || typeof payload.exp !== 'number'
       || typeof payload.sv !== 'number'
@@ -98,6 +102,8 @@ export async function verifyAccessToken(token: string): Promise<SessionIdentity 
       userId: payload.sub,
       email: payload.email,
       sessionVersion: payload.sv,
+      sessionId: payload.jti,
+      expiresAt: payload.exp,
     };
   } catch (error) {
     if (error instanceof SessionConfigurationError) throw error;

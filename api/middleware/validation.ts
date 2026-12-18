@@ -35,11 +35,21 @@ export const loginSchema = z.object({
     .max(128, 'Password is too long'),
 }).strict();
 
+export const deleteAccountSchema = z.object({
+  userId: z.string().uuid(),
+  password: loginSchema.shape.password,
+}).strict();
+
 export const registerSchema = z.object({
   name: z.string().trim().min(1, 'Name is required').max(100, 'Name is too long'),
   email: emailSchema,
   password: strongPasswordSchema,
 }).strict();
+
+export const registrationCodeRequestSchema = z.object({ email: emailSchema }).strict();
+export const verifiedRegistrationSchema = registerSchema.extend({
+  code: z.string().trim().regex(/^[a-f0-9]{32}$/),
+});
 
 export const userIdSchema = z.string().uuid('userId must be a valid UUID');
 

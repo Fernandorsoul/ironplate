@@ -77,46 +77,31 @@ export async function handleAdministrativeIdentifier(
   // Store only the digits required to render the masked suffix (minimization).
   const lastFour = parsed.data.value.slice(-4);
   const lastTwo = lastFour.slice(-2);
-  const existing = await sql`
-    SELECT id FROM administrative_identifiers
-    WHERE user_id = ${userId} AND identifier_type = ${parsed.data.identifierType}
+  const [saved] = await sql`
+    INSERT INTO administrative_identifiers (
+      id, user_id, identifier_type, value_hash, value_hash_key_version,
+      encrypted_value, encryption_iv, encryption_tag, encryption_key_version,
+      last_four, purpose, authorized_at, updated_at
+    ) VALUES (
+      ${randomUUID()}, ${userId}, ${parsed.data.identifierType}, ${lookup.hash}, ${lookup.keyVersion},
+      ${encrypted.encryptedValue}, ${encrypted.iv}, ${encrypted.tag}, ${encrypted.keyVersion},
+      ${lastTwo}, ${parsed.data.purpose}, NOW(), NOW()
+    )
+    ON CONFLICT (user_id, identifier_type) DO UPDATE SET
+      value_hash = EXCLUDED.value_hash,
+      value_hash_key_version = EXCLUDED.value_hash_key_version,
+      encrypted_value = EXCLUDED.encrypted_value,
+      encryption_iv = EXCLUDED.encryption_iv, encryption_tag = EXCLUDED.encryption_tag,
+      encryption_key_version = EXCLUDED.encryption_key_version, last_four = EXCLUDED.last_four,
+      purpose = EXCLUDED.purpose, authorized_at = NOW(), updated_at = NOW()
+    RETURNING id
   `;
-  const id = existing[0]?.id || randomUUID();
-  try {
-    await sql`
-      INSERT INTO administrative_identifiers (
-        id, user_id, identifier_type, value_hash, value_hash_key_version,
-        encrypted_value, encryption_iv, encryption_tag, encryption_key_version,
-        last_four, purpose, authorized_at, updated_at
-      ) VALUES (
-        ${id}, ${userId}, ${parsed.data.identifierType}, ${lookup.hash}, ${lookup.keyVersion},
-        ${encrypted.encryptedValue}, ${encrypted.iv}, ${encrypted.tag}, ${encrypted.keyVersion},
-        ${lastTwo}, ${parsed.data.purpose}, NOW(), NOW()
-      )
-      ON CONFLICT (user_id, identifier_type) DO UPDATE SET
-        value_hash = EXCLUDED.value_hash,
-        value_hash_key_version = EXCLUDED.value_hash_key_version,
-        encrypted_value = EXCLUDED.encrypted_value,
-        encryption_iv = EXCLUDED.encryption_iv, encryption_tag = EXCLUDED.encryption_tag,
-        encryption_key_version = EXCLUDED.encryption_key_version, last_four = EXCLUDED.last_four,
-        purpose = EXCLUDED.purpose, authorized_at = NOW(), updated_at = NOW()
-    `;
-  } catch (error: any) {
-    // Unique violations can mean "already stored for this user" or "held by another
-    // account". A distinct message would let an authenticated caller enumerate which
-    // CPFs exist system-wide, so both cases share one non-informative response.
-    if (error?.code === '23505') {
-      res.status(409).json({ error: 'Unable to save administrative identifier' });
-      return;
-    }
-    throw error;
-  }
   await writeAuditLog(sql, {
     actorUserId: userId,
     subjectUserId: userId,
     action: 'administrative_identifier.updated',
     entityType: 'administrative_identifier',
-    entityId: id,
+    entityId: saved.id,
     metadata: { identifierType: parsed.data.identifierType, purpose: parsed.data.purpose },
   });
   res.status(200).json({ identifierType: parsed.data.identifierType, maskedValue: maskCpf(lastTwo) });
@@ -153,9 +138,10 @@ export async function handleAdministrativeIdentifierSearch(
         WHERE pc.user_id = ${professionalId} AND pc.status = 'verified' AND ur.status = 'active'
           AND l.professional_roles_json::jsonb ? pc.professional_role
       )
-    LIMIT 1
+    LIMIT 2
   `;
-  const match = rows[0] as Record<string, any> | undefined;
+  // A self-declared CPF can match more than one consented profile.
+  const match = rows.length === 1 ? rows[0] as Record<string, any> : undefined;
   await writeAuditLog(sql, {
     actorUserId: professionalId,
     subjectUserId: match?.user_id,
