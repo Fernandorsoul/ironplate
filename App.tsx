@@ -44,7 +44,7 @@ const Tab = createBottomTabNavigator<TabParamList>();
 
 function HomeTabs() {
   const { width } = useWindowDimensions();
-  const { profile } = useApp();
+  const { profile, startWithMealPlan } = useApp();
   const isPhone = isPhoneLayout(width);
   const hasProfessionalRole = profile?.roles?.some(
     role => role === 'nutritionist' || role === 'fitness_professional',
@@ -52,6 +52,7 @@ function HomeTabs() {
 
   return (
     <Tab.Navigator
+      initialRouteName={startWithMealPlan ? 'MealPlan' : 'Home'}
       tabBar={(props) => <CollapsibleSideBar {...props} compact={isPhone} />}
       screenOptions={{
         tabBarPosition: isPhone ? 'bottom' : 'left',
