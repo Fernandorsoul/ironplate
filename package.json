@@ -64,6 +64,32 @@
     "tsx": "^4.23.13",
     "typescript": "~6.0.3"
   },
+  "overrides": {
+    "@esbuild-kit/core-utils": {
+      "esbuild": "~0.25.12"
+    },
+    "@mapbox/node-pre-gyp": {
+      "tar": "^8.0.2"
+    },
+    "@vercel/node": {
+      "path-to-regexp": "6.3.0",
+      "undici": "^6.29.1"
+    },
+    "@vercel/static-config": {
+      "ajv": "^8.18.0"
+    },
+    "babel-plugin-istanbul": {
+      "test-exclude": {
+        ".": "^8.0.0",
+        "minimatch": "^11.0.8"
+      }
+    },
+    "glob": "14.0.9",
+    "minimatch@>=7 <11.0.8": "11.0.17",
+    "react-native-svg": {
+      "css-select": "^7.0.0"
+    }
+  },
   "scripts": {
     "start": "expo start",
     "android": "expo run:android",
