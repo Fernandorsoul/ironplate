@@ -16,6 +16,7 @@ interface AppContextType {
   deleteAccount: () => Promise<boolean>;
 
   // User
+  accountName: string;
   profile: UserProfile | null;
   setProfile: (profile: UserProfile) => Promise<void>;
   targetMacros: Macros | null;
@@ -52,9 +53,14 @@ interface AppContextType {
   // State
   isLoading: boolean;
   isOnboarded: boolean;
+  startWithMealPlan: boolean;
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
+
+function hasCompleteProfile(profile: UserProfile | null): profile is UserProfile {
+  return !!profile && profile.age > 0 && profile.weight > 0 && profile.height > 0;
+}
 let webSessionNoticeShown = false;
 
 function notifyTemporaryWebSession() {
@@ -68,7 +74,10 @@ function notifyTemporaryWebSession() {
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [userId, setUserId] = useState<string | null>(null);
+  const [registrationName, setRegistrationName] = useState('');
   const [profile, setProfileState] = useState<UserProfile | null>(null);
+  const isOnboarded = hasCompleteProfile(profile);
+  const [startWithMealPlan, setStartWithMealPlan] = useState(false);
   const [targetMacros, setTargetMacros] = useState<Macros | null>(null);
   const [dailyLogs, setDailyLogs] = useState<DailyLog[]>([]);
   const dailyLogsRef = useRef<DailyLog[]>([]);
@@ -88,7 +97,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     ]);
 
     setProfileState(savedProfile);
-    setTargetMacros(savedProfile ? calculateMacros(savedProfile) : null);
+    setTargetMacros(hasCompleteProfile(savedProfile) ? calculateMacros(savedProfile) : null);
     const sortedLogs = [...(logs || [])].sort((a, b) => a.date.localeCompare(b.date));
     dailyLogsRef.current = sortedLogs;
     setDailyLogs(sortedLogs);
@@ -189,6 +198,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (!user) return false;
       await saveSession({ userId: user.id, accessToken: user.accessToken });
       notifyTemporaryWebSession();
+      setRegistrationName(user.name);
       setUserId(user.id);
       return true;
     } catch (error) {
@@ -199,6 +209,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     setUserId(null);
+    setRegistrationName('');
+    setStartWithMealPlan(false);
     setProfileState(null);
     setTargetMacros(null);
     setDailyLogs([]);
@@ -219,6 +231,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
       // Resetar estado
       setUserId(null);
+      setRegistrationName('');
+      setStartWithMealPlan(false);
       setProfileState(null);
       setTargetMacros(null);
       setDailyLogs([]);
@@ -240,9 +254,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     await Database.updateUser(userId, {
       name, age, weight, height, gender, activityLevel, goal, sport, photoUri, targetWeightKg, hydrationGoalMl,
     });
-    setProfileState(newProfile);
+    if (!isOnboarded) setStartWithMealPlan(true);
+    setProfileState({ ...profile, ...newProfile });
     setTargetMacros(calculateMacros(newProfile));
-  }, [userId]);
+  }, [userId, profile, isOnboarded]);
 
   const addMealToToday = useCallback(async (meal: Meal) => {
     await updateTodayLog(log => ({
@@ -416,7 +431,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         addCustomFood,
         getWeeklySummary,
         isLoading,
-        isOnboarded: !!profile,
+        accountName: profile?.name || registrationName,
+        isOnboarded,
+        startWithMealPlan,
       }}
     >
       {children}
