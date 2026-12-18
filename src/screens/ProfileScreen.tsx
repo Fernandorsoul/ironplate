@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Alert, Platform } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Alert, Platform, Modal, TextInput } from 'react-native';
 import { COLORS, SPACING, FONT_SIZE, BORDER_RADIUS } from '../constants/theme';
 import { useApp } from '../context/AppContext';
 import { exportUserData } from '../services/database';
@@ -13,6 +13,10 @@ function buildExportFileName(date: Date): string {
 export default function ProfileScreen({ navigation }: any) {
   const { profile, targetMacros, getWeeklySummary, weightHistory, deleteAccount } = useApp();
   const [isExporting, setIsExporting] = useState(false);
+  const [confirmingDeletion, setConfirmingDeletion] = useState(false);
+  const [deletionPassword, setDeletionPassword] = useState('');
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [deletionError, setDeletionError] = useState('');
 
   const summary = useMemo(() => getWeeklySummary(), [getWeeklySummary, targetMacros]);
 
@@ -58,40 +62,27 @@ export default function ProfileScreen({ navigation }: any) {
     }
   };
 
-  const handleDeleteAccount = () => {
-    Alert.alert(
-      'Excluir Conta',
-      'Tem certeza que deseja excluir sua conta? Esta ação não pode ser desfeita e todos os seus dados serão permanentemente removidos.',
-      [
-        { text: 'Cancelar', style: 'cancel' },
-        {
-          text: 'Sim, excluir minha conta',
-          style: 'destructive',
-          onPress: async () => {
-            Alert.alert(
-              'Confirmação Final',
-              'Esta ação é irreversível. Todos os seus dados (perfil, refeições, histórico de peso, medidas) serão excluídos permanentemente.',
-              [
-                { text: 'Cancelar', style: 'cancel' },
-                {
-                  text: 'Sim, excluir permanentemente',
-                  style: 'destructive',
-                  onPress: async () => {
-                    const success = await deleteAccount();
-                    if (success) {
-                      Alert.alert('Sucesso', 'Sua conta foi excluída com sucesso.');
-                      navigation.reset({ index: 0, routes: [{ name: 'PublicHome' }] });
-                    } else {
-                      Alert.alert('Erro', 'Não foi possível excluir sua conta. Tente novamente.');
-                    }
-                  },
-                },
-              ]
-            );
-          },
-        },
-      ]
-    );
+  const cancelDeletion = () => {
+    if (isDeleting) return;
+    setConfirmingDeletion(false);
+    setDeletionPassword('');
+    setDeletionError('');
+  };
+
+  const handleDeleteAccount = async () => {
+    if (isDeleting || deletionPassword.length < 8) return;
+    setIsDeleting(true);
+    setDeletionError('');
+    const success = await deleteAccount(deletionPassword);
+    setIsDeleting(false);
+    if (success) {
+      setConfirmingDeletion(false);
+      setDeletionPassword('');
+      Alert.alert('Sucesso', 'Sua conta foi excluída com sucesso.');
+      navigation.reset({ index: 0, routes: [{ name: 'PublicHome' }] });
+    } else {
+      setDeletionError('Não foi possível excluir a conta. Confira a senha e tente novamente.');
+    }
   };
 
   return (
@@ -162,7 +153,7 @@ export default function ProfileScreen({ navigation }: any) {
 
           <TouchableOpacity
             style={styles.deleteButton}
-            onPress={handleDeleteAccount}
+            onPress={() => setConfirmingDeletion(true)}
           >
             <Text style={styles.deleteButtonText}>Excluir Minha Conta</Text>
           </TouchableOpacity>
@@ -170,6 +161,36 @@ export default function ProfileScreen({ navigation }: any) {
       ) : (
         <Text style={styles.emptyState}>Carregando...</Text>
       )}
+      <Modal visible={confirmingDeletion} transparent onRequestClose={cancelDeletion}>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.profileCard} accessibilityViewIsModal>
+            <Text style={styles.header}>Excluir conta</Text>
+            <Text style={styles.statItem}>Digite sua senha para excluir permanentemente sua conta e seus dados.</Text>
+            <TextInput
+              style={styles.passwordInput}
+              accessibilityLabel="Senha atual"
+              placeholder="Senha atual"
+              placeholderTextColor={COLORS.textSecondary}
+              secureTextEntry
+              autoComplete="current-password"
+              value={deletionPassword}
+              onChangeText={setDeletionPassword}
+              editable={!isDeleting}
+            />
+            {deletionError ? <Text accessibilityRole="alert" style={styles.statItem}>{deletionError}</Text> : null}
+            <TouchableOpacity
+              style={[styles.deleteButton, (isDeleting || deletionPassword.length < 8) && styles.exportButtonDisabled]}
+              onPress={handleDeleteAccount}
+              disabled={isDeleting || deletionPassword.length < 8}
+            >
+              <Text style={styles.deleteButtonText}>{isDeleting ? 'Excluindo…' : 'Excluir permanentemente'}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity onPress={cancelDeletion} disabled={isDeleting} style={styles.backButton}>
+              <Text style={styles.backButtonText}>Cancelar</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -268,6 +289,20 @@ const styles = StyleSheet.create({
     color: COLORS.text,
     fontSize: FONT_SIZE.md,
     fontWeight: 'bold',
+  },
+  modalBackdrop: {
+    flex: 1,
+    justifyContent: 'center',
+    padding: SPACING.lg,
+    backgroundColor: 'rgba(0, 0, 0, 0.6)',
+  },
+  passwordInput: {
+    color: COLORS.text,
+    borderColor: COLORS.textSecondary,
+    borderWidth: 1,
+    borderRadius: BORDER_RADIUS.md,
+    marginVertical: SPACING.md,
+    padding: SPACING.md,
   },
   deleteButton: {
     backgroundColor: COLORS.error,

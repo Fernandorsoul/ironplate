@@ -66,6 +66,28 @@ describe('rate limit store', () => {
     expect(fetchMock.mock.calls[1][1].body).toBe(JSON.stringify(['GET', 'rl:route:ip:1.1.1.1']));
   });
 
+  it('sends one atomic command for the IP and account updates', async () => {
+    const fetchMock = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ result: 1 }),
+    });
+    const fetchSpy = jest.spyOn(global, 'fetch').mockImplementation(fetchMock);
+    try {
+      const store = new UpstashRateLimitStore('https://example.upstash.io', 'token');
+      const record = { count: 1, resetTime: 100, blockedUntil: 0, violations: 0, lastSeen: 1 };
+      await expect(store.commitChanges('rl', [
+        { key: 'ip', previous: null, next: record, ttlMs: 100 },
+        { key: 'account', previous: null, next: record, ttlMs: 100 },
+      ])).resolves.toBe(true);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const command = JSON.parse(fetchMock.mock.calls[0][1].body);
+      expect(command[0]).toBe('EVAL');
+      expect(command.slice(2, 5)).toEqual(['2', 'rl:ip', 'rl:account']);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
   it('exposes the active store for handlers', () => {
     const custom = new MemoryRateLimitStore();
     setRateLimitStore(custom);

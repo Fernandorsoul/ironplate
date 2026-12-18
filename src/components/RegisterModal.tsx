@@ -16,6 +16,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { BORDER_RADIUS, COLORS, FONT_SIZE, SHADOWS, SPACING } from '../constants/theme';
+import { requestRegistrationCode } from '../services/database';
 import { useApp } from '../context/AppContext';
 
 type RegisterModalProps = {
@@ -40,6 +41,8 @@ export function RegisterModal({
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [acceptedPrivacy, setAcceptedPrivacy] = useState(false);
+  const [codeSent, setCodeSent] = useState(false);
+  const [code, setCode] = useState('');
   const [loading, setLoading] = useState(false);
   const isCompact = width < 640;
 
@@ -52,6 +55,8 @@ export function RegisterModal({
       setShowPassword(false);
       setShowConfirmPassword(false);
       setAcceptedPrivacy(false);
+      setCodeSent(false);
+      setCode('');
     }
   }, [visible]);
 
@@ -79,11 +84,22 @@ export function RegisterModal({
       return;
     }
 
+    if (loading) return;
+    if (codeSent && !/^[a-f0-9]{32}$/.test(code.trim())) {
+      Alert.alert('Código inválido', 'Cole o código enviado para seu e-mail.');
+      return;
+    }
+
     setLoading(true);
     try {
-      const success = await register(name.trim(), email.trim(), password);
+      if (!codeSent) {
+        await requestRegistrationCode(email.trim());
+        setCodeSent(true);
+        return;
+      }
+      const success = await register(name.trim(), email.trim(), password, code.trim());
       if (!success) {
-        Alert.alert('Não foi possível criar a conta', 'Este email já pode estar cadastrado.');
+        Alert.alert('Não foi possível criar a conta', 'Confira o código ou entre se já tiver uma conta.');
       }
     } catch (error) {
       Alert.alert('Erro ao criar conta', 'O cadastro não pôde ser concluído agora. Tente novamente.');
@@ -168,7 +184,12 @@ export function RegisterModal({
                     placeholder="voce@email.com"
                     placeholderTextColor={COLORS.textMuted}
                     value={email}
-                    onChangeText={setEmail}
+                    onChangeText={(value) => {
+                      setEmail(value);
+                      setCodeSent(false);
+                      setCode('');
+                    }}
+                    editable={!loading}
                     keyboardType="email-address"
                     autoCapitalize="none"
                     autoCorrect={false}
@@ -245,6 +266,30 @@ export function RegisterModal({
                 </View>
               </View>
 
+              {codeSent && (
+                <View style={styles.fieldGroup}>
+                  <Text style={styles.label}>Código de confirmação</Text>
+                  <Text style={styles.passwordHint}>Enviamos um código para {email.trim()}.</Text>
+                  <View style={styles.inputContainer}>
+                    <TextInput
+                      accessibilityLabel="Código de confirmação"
+                      style={styles.input}
+                      value={code}
+                      onChangeText={setCode}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      autoComplete="one-time-code"
+                    />
+                  </View>
+                  <TouchableOpacity disabled={loading} onPress={() => {
+                    setCode('');
+                    setCodeSent(false);
+                  }}>
+                    <Text style={styles.loginLink}>Solicitar outro código</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+
               <View style={styles.privacyRow}>
                 <TouchableOpacity
                   accessibilityRole="checkbox"
@@ -274,7 +319,7 @@ export function RegisterModal({
                   <ActivityIndicator color={COLORS.text} />
                 ) : (
                   <>
-                    <Text style={styles.submitText}>Criar conta</Text>
+                    <Text style={styles.submitText}>{codeSent ? 'Confirmar cadastro' : 'Criar conta'}</Text>
                     <Ionicons name="arrow-forward" size={19} color={COLORS.text} />
                   </>
                 )}

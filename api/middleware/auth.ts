@@ -36,7 +36,12 @@ export async function requireAuth(
     const sql = getSql();
     if (sql) {
       const rows = await sql`
-        SELECT session_version FROM users WHERE id = ${identity.userId}
+        SELECT session_version FROM users
+        WHERE id = ${identity.userId}
+          AND NOT EXISTS (
+            SELECT 1 FROM revoked_sessions
+            WHERE id = ${identity.sessionId} AND expires_at > NOW()
+          )
       `;
       const current = rows[0]?.session_version;
       const currentVersion = Number(current);

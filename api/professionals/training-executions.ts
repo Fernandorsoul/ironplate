@@ -65,6 +65,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 LIMIT 1
               ) c ON c.status = 'granted' AND c.scopes_json::jsonb ? 'training_execution'
               WHERE p.professional_id = ${identity.userId}
+                AND l.professional_roles_json::jsonb ? 'fitness_professional'
                 AND (l.expires_at IS NULL OR l.expires_at > NOW())
                 AND (c.expires_at IS NULL OR c.expires_at > NOW())
               ORDER BY e.performed_at DESC

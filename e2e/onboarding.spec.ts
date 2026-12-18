@@ -9,8 +9,15 @@ test('reuses the registration name and opens the first meal plan after saving', 
     email: 'ana@example.com',
     accessToken: 'test-session',
   };
+  const code = 'a'.repeat(32);
   await page.route('**/api/users/create', async route => {
+    if (route.request().method() === 'PUT') {
+      expect(route.request().postDataJSON()).toEqual({ email: account.email });
+      await route.fulfill({ status: 202, json: { success: true } });
+      return;
+    }
     expect(route.request().postDataJSON()).toMatchObject({
+      code,
       name: account.name,
       email: account.email,
     });
@@ -37,6 +44,8 @@ test('reuses the registration name and opens the first meal plan after saving', 
   await page.getByLabel('Confirmar senha', { exact: true }).fill('SenhaTeste123');
   await page.getByRole('checkbox', { name: 'Aceitar Política de Privacidade' }).click();
   await page.getByRole('button', { name: /Criar conta/ }).click();
+  await page.getByLabel('Código de confirmação').fill(code);
+  await page.getByRole('button', { name: 'Confirmar cadastro' }).click();
 
   await expect(page.getByText('Seus dados', { exact: true })).toBeVisible();
   await expect(page.getByPlaceholder('Seu nome')).toHaveCount(0);

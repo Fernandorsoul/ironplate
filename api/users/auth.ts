@@ -5,6 +5,7 @@ import {
   enforceLoginLockout,
   recordLoginFailure,
 } from '../middleware/rateLimit';
+import { requireAuth } from '../middleware/auth';
 import { applyCors } from '../middleware/cors';
 import { getSql } from '../middleware/db';
 import { loginSchema, validationError } from '../middleware/validation';
@@ -12,7 +13,28 @@ import { hashPassword, verifyPasswordTimingEqualized } from '../security/passwor
 import { issueAccessToken, SessionConfigurationError } from '../security/session';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
-  if (applyCors(req, res, ['POST'])) return;
+  if (applyCors(req, res, ['POST', 'DELETE'])) return;
+
+  if (req.method === 'DELETE') {
+    const sql = getSql();
+    if (!sql) return res.status(500).json({ error: 'Database not configured' });
+    try {
+      const identity = await requireAuth(req, res);
+      if (!identity) return;
+      await sql.transaction(txn => [
+        txn`DELETE FROM revoked_sessions WHERE expires_at <= NOW()`,
+        txn`
+          INSERT INTO revoked_sessions (id, expires_at)
+          VALUES (${identity.sessionId}, ${new Date(identity.expiresAt * 1000).toISOString()})
+          ON CONFLICT (id) DO NOTHING
+        `,
+      ]);
+      return res.status(204).end();
+    } catch (error) {
+      console.error('Session revocation failed:', error);
+      return res.status(503).json({ error: 'Unable to revoke session' });
+    }
+  }
 
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
@@ -56,11 +78,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
       if (verification.needsRehash) {
         const upgradedHash = await hashPassword(password);
-        await sql`
+        const upgraded = await sql`
           UPDATE users
           SET password_hash = ${upgradedHash}, updated_at = NOW()
           WHERE id = ${user.id}
+            AND password_hash = ${user.password_hash}
+            AND session_version = ${user.session_version}
+          RETURNING id
         `;
+        if (upgraded.length === 0) {
+          return res.status(401).json({ error: 'Invalid credentials' });
+        }
       }
 
       // Record last login timestamp (LGPD export metadata). Best effort only:

@@ -113,8 +113,16 @@ async function authenticate(
   }
 }
 
-export function createUser(name: string, email: string, password: string) {
-  return authenticate('/users/create', { name, email, password });
+export async function requestRegistrationCode(email: string): Promise<void> {
+  const response = await apiFetch('/users/create', {
+    method: 'PUT',
+    body: JSON.stringify({ email }),
+  }, false);
+  await expectOk(response);
+}
+
+export function createUser(name: string, email: string, password: string, code: string) {
+  return authenticate('/users/create', { name, email, password, code });
 }
 
 export function authenticateUser(email: string, password: string) {
@@ -152,10 +160,15 @@ export async function updateUser(userId: string, fields: Partial<UserProfile>): 
   await expectOk(response);
 }
 
-export async function deleteAccount(userId: string): Promise<void> {
+export async function revokeSession(): Promise<void> {
+  const response = await apiFetch('/users/auth', { method: 'DELETE' });
+  if (response.status !== 401) await expectOk(response);
+}
+
+export async function deleteAccount(userId: string, password: string): Promise<void> {
   const response = await apiFetch('/users/delete', {
     method: 'DELETE',
-    body: JSON.stringify({ userId }),
+    body: JSON.stringify({ userId, password }),
   });
   await expectOk(response);
 }

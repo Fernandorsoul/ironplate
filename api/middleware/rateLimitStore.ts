@@ -12,7 +12,17 @@ export interface LoginFailureRecord {
   lastFailure: number;
 }
 
+type StoredRecord = RateLimitRecord | LoginFailureRecord;
+
+export interface RecordChange {
+  key: string;
+  previous: StoredRecord | null;
+  next: StoredRecord;
+  ttlMs: number;
+}
+
 export interface RateLimitStore {
+  commitChanges(scope: 'rl' | 'lf', changes: RecordChange[]): Promise<boolean>;
   getRecord(key: string): Promise<RateLimitRecord | null>;
   setRecord(key: string, record: RateLimitRecord, ttlMs: number): Promise<void>;
   deleteRecord(key: string): Promise<void>;
@@ -24,6 +34,17 @@ export interface RateLimitStore {
 export class MemoryRateLimitStore implements RateLimitStore {
   private records = new Map<string, RateLimitRecord>();
   private loginFailures = new Map<string, LoginFailureRecord>();
+
+  async commitChanges(scope: 'rl' | 'lf', changes: RecordChange[]): Promise<boolean> {
+    this.cleanup();
+    const records: Map<string, StoredRecord> = scope === 'rl' ? this.records : this.loginFailures;
+    if (changes.some(({ key, previous }) => (
+      JSON.stringify(records.get(key) ?? null) !== JSON.stringify(previous)
+    ))) return false;
+
+    for (const { key, next } of changes) records.set(key, next);
+    return true;
+  }
 
   async getRecord(key: string): Promise<RateLimitRecord | null> {
     return this.records.get(key) ?? null;
@@ -67,6 +88,17 @@ export class MemoryRateLimitStore implements RateLimitStore {
  * Upstash Redis REST store. Selected automatically when both env vars are set,
  * so rate limits persist across serverless isolates on Vercel.
  */
+const COMMIT_CHANGES_SCRIPT = `
+  for i, key in ipairs(KEYS) do
+    local previous = redis.call('GET', key) or 'null'
+    if previous ~= ARGV[3 * i - 2] then return 0 end
+  end
+  for i, key in ipairs(KEYS) do
+    redis.call('SET', key, ARGV[3 * i - 1], 'PX', ARGV[3 * i])
+  end
+  return 1
+`;
+
 export class UpstashRateLimitStore implements RateLimitStore {
   constructor(
     private readonly baseUrl: string,
@@ -81,12 +113,27 @@ export class UpstashRateLimitStore implements RateLimitStore {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify(args),
+      signal: AbortSignal.timeout(2500),
     });
     if (!response.ok) {
       throw new Error(`Upstash command failed (${response.status})`);
     }
-    const payload = await response.json() as { result?: unknown };
+    const payload = await response.json() as { result?: unknown; error?: string };
+    if (payload.error) throw new Error('Upstash rejected the rate limit command');
     return payload.result ?? null;
+  }
+
+  async commitChanges(scope: 'rl' | 'lf', changes: RecordChange[]): Promise<boolean> {
+    const keys = changes.map(({ key }) => `${scope}:${key}`);
+    const values = changes.flatMap(({ previous, next, ttlMs }) => [
+      JSON.stringify(previous), JSON.stringify(next), String(ttlMs),
+    ]);
+    const result = await this.command([
+      'EVAL', COMMIT_CHANGES_SCRIPT, String(keys.length), ...keys, ...values,
+    ]);
+    if (result === 1) return true;
+    if (result === 0) return false;
+    throw new Error('Invalid Upstash rate limit response');
   }
 
   private async readJson<T>(key: string): Promise<T | null> {
@@ -129,18 +176,20 @@ export class UpstashRateLimitStore implements RateLimitStore {
   }
 }
 
-function createDefaultStore(): RateLimitStore {
+function createDefaultStore(): RateLimitStore | null {
   const url = process.env.UPSTASH_REDIS_REST_URL;
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (url && token) {
     return new UpstashRateLimitStore(url.replace(/\/$/, ''), token);
   }
+  if (process.env.VERCEL_ENV === 'production') return null;
   return new MemoryRateLimitStore();
 }
 
-let activeStore: RateLimitStore = createDefaultStore();
+let activeStore = createDefaultStore();
 
 export function getRateLimitStore(): RateLimitStore {
+  if (!activeStore) throw new Error('Shared rate limit store is required in production');
   return activeStore;
 }
 

@@ -11,9 +11,9 @@ interface AppContextType {
   userId: string | null;
   isAuthenticated: boolean;
   login: (email: string, password: string) => Promise<boolean>;
-  register: (name: string, email: string, password: string) => Promise<boolean>;
+  register: (name: string, email: string, password: string, code: string) => Promise<boolean>;
   logout: () => Promise<void>;
-  deleteAccount: () => Promise<boolean>;
+  deleteAccount: (password: string) => Promise<boolean>;
 
   // User
   accountName: string;
@@ -192,9 +192,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, [hydrateUserData]);
 
-  const register = useCallback(async (name: string, email: string, password: string): Promise<boolean> => {
+  const register = useCallback(async (name: string, email: string, password: string, code: string): Promise<boolean> => {
     try {
-      const user = await Database.createUser(name, email, password);
+      const user = await Database.createUser(name, email, password, code);
       if (!user) return false;
       await saveSession({ userId: user.id, accessToken: user.accessToken });
       notifyTemporaryWebSession();
@@ -208,6 +208,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(async () => {
+    try {
+      await Database.revokeSession();
+    } catch (error) {
+      if (!(error instanceof Database.ApiError && error.status === 401)) {
+        console.error('Session revocation failed:', error);
+      }
+    }
     setUserId(null);
     setRegistrationName('');
     setStartWithMealPlan(false);
@@ -221,11 +228,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     await clearSession();
   }, []);
 
-  const deleteAccount = useCallback(async (): Promise<boolean> => {
+  const deleteAccount = useCallback(async (password: string): Promise<boolean> => {
     try {
       if (!userId) return false;
 
-      await Database.deleteAccount(userId);
+      await Database.deleteAccount(userId, password);
       await clearSession();
       await purgeLegacyLocalData();
 

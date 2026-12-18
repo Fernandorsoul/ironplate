@@ -1,3 +1,4 @@
+import { waitUntil } from '@vercel/functions';
 import { randomBytes, randomUUID } from 'crypto';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { applyCors } from '../middleware/cors';
@@ -36,50 +37,52 @@ export async function forgotPasswordHandler(req: VercelRequest, res: VercelRespo
       if (!parsed.success) return res.status(200).json(GENERIC_RESPONSE);
 
       const normalizedEmail = parsed.data.email.toLowerCase().trim();
-      const users = await sql`
-        SELECT id, name, email FROM users WHERE email = ${normalizedEmail}
-      `;
-      if (users.length === 0) return res.status(200).json(GENERIC_RESPONSE);
-
-      const user = users[0];
-      const token = randomBytes(32).toString('hex');
-      const tokenHash = hashResetToken(token);
-      const tokenId = randomUUID();
-      const expiresAt = new Date(Date.now() + TOKEN_EXPIRATION_MS);
-
-      await sql.transaction(txn => [
-        txn`
-          UPDATE password_reset_tokens
-          SET used = TRUE
-          WHERE user_id = ${user.id} AND used = FALSE
-        `,
-        txn`
-          INSERT INTO password_reset_tokens (id, user_id, token_hash, expires_at)
-          VALUES (${tokenId}, ${user.id}, ${tokenHash}, ${expiresAt.toISOString()})
-        `,
-      ]);
-
-      try {
-        await sendPasswordResetEmail({
-          to: user.email,
-          name: user.name,
-          token,
-        });
-      } catch (error) {
-        await sql`UPDATE password_reset_tokens SET used = TRUE WHERE id = ${tokenId}`;
-        console.error(JSON.stringify({
-          event: 'password_reset_email_failed',
-          tokenId,
-          error: error instanceof Error ? error.name : 'UnknownError',
-        }));
-      }
-
+      waitUntil(deliverPasswordReset(sql, normalizedEmail).catch(error => {
+        console.error('Forgot password delivery error:', error instanceof Error ? error.name : 'UnknownError');
+      }));
       return res.status(200).json(GENERIC_RESPONSE);
     } catch (error) {
       console.error('Forgot password error:', error);
       return res.status(500).json({ error: 'Internal server error' });
     }
   });
+}
+
+async function deliverPasswordReset(sql: NonNullable<ReturnType<typeof getSql>>, normalizedEmail: string) {
+  const users = await sql`
+    SELECT id, name, email FROM users WHERE email = ${normalizedEmail}
+  `;
+  if (users.length === 0) return;
+  const user = users[0];
+  const token = randomBytes(32).toString('hex');
+  const tokenHash = hashResetToken(token);
+  const tokenId = randomUUID();
+  const expiresAt = new Date(Date.now() + TOKEN_EXPIRATION_MS);
+  await sql.transaction(txn => [
+    txn`
+      UPDATE password_reset_tokens
+      SET used = TRUE
+      WHERE user_id = ${user.id} AND used = FALSE
+    `,
+    txn`
+      INSERT INTO password_reset_tokens (id, user_id, token_hash, expires_at)
+      VALUES (${tokenId}, ${user.id}, ${tokenHash}, ${expiresAt.toISOString()})
+    `,
+  ]);
+  try {
+    await sendPasswordResetEmail({
+      to: user.email,
+      name: user.name,
+      token,
+    });
+  } catch (error) {
+    await sql`UPDATE password_reset_tokens SET used = TRUE WHERE id = ${tokenId}`;
+    console.error(JSON.stringify({
+      event: 'password_reset_email_failed',
+      tokenId,
+      error: error instanceof Error ? error.name : 'UnknownError',
+    }));
+  }
 }
 
 export async function resetPasswordHandler(req: VercelRequest, res: VercelResponse) {

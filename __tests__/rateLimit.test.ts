@@ -79,6 +79,23 @@ describe('rate limit middleware', () => {
     warning.mockRestore();
   });
 
+  it('honors the quota when simultaneous requests share an account', async () => {
+    const limiter = rateLimit({ maxRequests: 2, windowMs: 60_000, identity: req => req.body.email });
+    const admitted = jest.fn();
+    const warning = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const responses = await Promise.all(Array.from({ length: 5 }, async (_, index) => {
+        const res = responseMock();
+        await limiter(request(`192.0.2.${index + 1}`, 'test@example.com'), res, admitted);
+        return res;
+      }));
+      expect(admitted).toHaveBeenCalledTimes(2);
+      expect(responses.filter(res => res.status.mock.calls[0]?.[0] === 429)).toHaveLength(3);
+    } finally {
+      warning.mockRestore();
+    }
+  });
+
   it('returns Retry-After while a progressive block is active', async () => {
     const warning = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
     const limiter = rateLimit({ maxRequests: 1, windowMs: 60_000 });
